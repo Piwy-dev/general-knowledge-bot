@@ -6,6 +6,7 @@ const language = require('../../language')
 const truefalse = require('../../json/truefalse.json')
 
 let has_answered = true;
+let answer = null;
 
 module.exports = {
     data: new d.SlashCommandBuilder()
@@ -21,6 +22,9 @@ module.exports = {
         }),
 
     async execute(interaction) {
+        const { guild, user, member } = interaction
+        const selectedLanguage = await language.guildLanguages[guild.id]
+
         if (!has_answered) {
             await interaction.reply({
                 content: `${language(guild, "PREVIOUS_QUESTION_NOT_ANSWERED")}`,
@@ -31,80 +35,68 @@ module.exports = {
 
         has_answered = false;
 
-        const { guild, user, member } = interaction
-
-        const selectedLanguage = await language.guildLanguages[guild.id]
-
         await interaction.deferReply()
 
         // Get a random question
-        var i = Math.floor(Math.random() * truefalse.questions.length)
+        const qst = Math.floor(Math.random() * truefalse.questions.length)
 
-        const trueFalseButton = new d.ActionRowBuilder()
+        const trueFalseButtons = new d.ActionRowBuilder()
             .addComponents(
                 new d.ButtonBuilder()
-                    .setCustomId('truefalse')
-                    .setLabel(`${language(guild, "GIVE_ANSWER")}`)
-                    .setStyle(d.ButtonStyle.Success)
+                    .setCustomId('true')
+                    .setLabel(`${language(guild, "TRUE")}`)
+                    .setStyle(d.ButtonStyle.Success),
+                new d.ButtonBuilder()
+                    .setCustomId('false')
+                    .setLabel(`${language(guild, "FALSE")}`)
+                    .setStyle(d.ButtonStyle.Danger)
             )
 
         await interaction.editReply({
-            content: truefalse.questions[i][`qst_${selectedLanguage}`],
-            components: [trueFalseButton],
+            content: truefalse.questions[qst][`qst_${selectedLanguage}`],
+            components: [trueFalseButtons],
         })
 
-        // Get the Modal Submit Interaction that is emitted once the User submits the Modal
-        const submitted = await interaction.awaitModalSubmit({
-            // Timeout after 20s of not receiving any valid Modals
-            time: 30000,
-            // Make sure we only accept Modals from the User who sent the original Interaction we're responding to
-            filter: i => i.user.id === interaction.user.id,
-            // Verify that the modal comes form the right test
-            filter: i => i.customId === 'trueFalseModal',
-        }).catch(error => {
-            return null
+        const collector = interaction.channel.createMessageComponentCollector({
+            filter: i => i.user.id === user.id,
+            time: 30000 
         })
 
-        // If user answer
-        if (submitted) {
-            has_answered = true;
+        collector.on('collect', async i => {
+            if (i.customId === 'true' || i.customId === 'false') { 
+                has_answered = true;
 
-            let answer = submitted.fields.getTextInputValue('trueFalseInput');
-            answer = answer.toLowerCase()
+                answer = (i.customId === 'true') ? true : false
 
-            if (answer == "true" || answer == "vrai" || answer == "waar")
-                answer = true
-
-            else if (answer == "false" || answer == "faux" || answer == "niet waar")
-                answer = false
-
-            if (truefalse.questions[i]["answer"] === answer) {
-                await interaction.editReply({
-                    content: `${language(guild, "THX_ANSW")}`,
-                    components: []
-                })
-                await submitted.reply(`${user} ${language(guild, "WIN_XP")} 5 points! ${truefalse.questions[i][`info_${selectedLanguage}`]}`)
-                profile.addxp(guild.id, user.id, 5)
+                if (truefalse.questions[qst]["answer"] === answer) {
+                    await interaction.editReply({
+                        content: `${user} ${language(guild, "WIN_XP")} 5 points! ${truefalse.questions[qst][`info_${selectedLanguage}`]}`,
+                        components: []
+                    })
+                    profile.addxp(guild.id, user.id, 5)
+                }
+                else {
+                    await interaction.editReply({
+                        content: `${user} ${language(guild, "LOSE_XP")} 5 points. ${truefalse.questions[qst][`info_${selectedLanguage}`]}`,
+                        components: []
+                    })
+                    profile.addxp(guild.id, user.id, -5)
+                }
             }
-            else {
-                await interaction.editReply({
-                    content: `${language(guild, "THX_ANSW")}`,
-                    components: []
-                })
-                await submitted.reply(`${user} ${language(guild, "LOSE_XP")} 5 points. ${truefalse.questions[i][`info_${selectedLanguage}`]}`)
-                profile.addxp(guild.id, user.id, -5)
+        })
+
+        collector.on('end', async collected => {
+            if (!has_answered) {
+                has_answered = true;
             }
-        }
-        // If user doesn't answer
-        else {
-            has_answered = true;
+            const trueFalseTranslation = (answer) ? language(guild, "TRUE") : language(guild, "FALSE");
 
             interaction.editReply({
-                content: `${member}, ${language(guild, "QST_OUTDATED_1")} 3 ${language(guild, "QST_OUTDATED_2")} ${truefalse.questions[i]["answer"]}. \nInfo : ${truefalse.questions[i][`info_${selectedLanguage}`]}`,
+                content: `${member}, ${language(guild, "QST_OUTDATED_1")} 3 ${language(guild, "QST_OUTDATED_2")} ${trueFalseTranslation}. \nInfo : ${truefalse.questions[qst][`info_${selectedLanguage}`]}`,
                 components: [],
             })
 
             profile.addxp(guild.id, member.id, -3)
-        }
+        })
     }
 }
