@@ -34,6 +34,8 @@ module.exports.addxp = async (guildId, userId, xp) => {
       xpCache[`${guildId}-${userId}`] = result.xp
 
       return result.xp
+    } catch (error) {
+      console.error(error)
     } finally {
       mongoose.connection.close()
     }
